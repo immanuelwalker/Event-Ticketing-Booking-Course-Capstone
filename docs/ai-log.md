@@ -90,7 +90,7 @@ Limits
 **What I changed / what I told the AI:**
 
 First prompt: the course Build 1 prompt, with this context added at the top: "This is
-DevGather, a ticketing platform for tech meetups. Money is whole kobo, never decimals.
+DevsAssemble, a ticketing platform for tech meetups. Money is whole kobo, never decimals.
 Use sample data like the Intro to SQL Workshop."
 
 After my review (`npm run probe`), I gave the AI these follow-ups:

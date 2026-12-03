@@ -9,6 +9,7 @@ export const ErrorCodes = Object.freeze({
   VALIDATION: "VALIDATION", // input is missing, the wrong type, or out of range
   NOT_FOUND: "NOT_FOUND", // the event, tier or booking does not exist
   SOLD_OUT: "SOLD_OUT", // not enough seats left
+  INVALID_STATE: "INVALID_STATE", // the action is not allowed in the current state (e.g. publishing an event with no tiers)
   NOT_SOLD_OUT: "NOT_SOLD_OUT", // tried to join a waitlist while seats remain
   ALREADY_CANCELLED: "ALREADY_CANCELLED", // cancelled the same booking twice
   ALREADY_WAITLISTED: "ALREADY_WAITLISTED", // same person joined the same waitlist twice

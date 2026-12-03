@@ -2,6 +2,7 @@ import {
   createStore,
   createEvent,
   addTier,
+  publishEvent,
   bookTickets,
   cancelBooking,
   findBookingByReference,
@@ -33,7 +34,8 @@ const tier = addTier(store, event.id, {
   priceKobo: 1_500_000,
   capacity: 3, // deliberately tiny so we can sell it out quickly
 });
-console.log(`${event.title} in ${event.city}`);
+publishEvent(store, event.id); // drafts cannot take bookings
+console.log(`${event.title} in ${event.city} (published)`);
 console.log(
   `Tier "${tier.name}": ${naira(tier.priceKobo)} each, ${tier.capacity} seats`,
 );

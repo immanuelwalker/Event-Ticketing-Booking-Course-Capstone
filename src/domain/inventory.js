@@ -1,6 +1,7 @@
 import { DomainError, ErrorCodes } from "./errors.js";
 import { newId, newReference } from "./ids.js";
 import { Queue } from "./waitlistQueue.js";
+import { parseDateInput } from "./dates.js";
 
 // ---------------------------------------------------------------------------
 // The store
@@ -54,15 +55,10 @@ function requireInteger(value, field, { min, max = Number.MAX_SAFE_INTEGER }) {
   return value;
 }
 
-function requireDate(value, field) {
-  const parsed = new Date(value);
-  if (
-    !(typeof value === "string" || value instanceof Date) ||
-    Number.isNaN(parsed.getTime())
-  ) {
-    fail(ErrorCodes.VALIDATION, `${field} must be a valid date`);
-  }
-  return parsed.toISOString();
+function getEvent(store, eventId) {
+  const event = store.events.get(eventId);
+  if (!event) fail(ErrorCodes.NOT_FOUND, `No event with id ${eventId}`);
+  return event;
 }
 
 function getTier(store, tierId) {
@@ -77,12 +73,24 @@ function seatsLeft(tier) {
 
 // Callers receive COPIES, never the real objects inside the store. Otherwise
 // outside code could write tier.sold = 0 and quietly break the capacity rule.
+// structuredClone makes a DEEP copy, so arrays inside (like tierIds) are
+// copied too. A shallow { ...object } copy would still share them.
 function copy(object) {
-  return { ...object };
+  return structuredClone(object);
 }
 
 function normaliseReference(reference) {
   return typeof reference === "string" ? reference.trim().toUpperCase() : "";
+}
+
+// People can only book or wait for events that are on the public list.
+function requirePublished(event) {
+  if (event.status !== "published") {
+    fail(
+      ErrorCodes.INVALID_STATE,
+      `"${event.title}" is not published, so it cannot take bookings`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -90,7 +98,8 @@ function normaliseReference(reference) {
 // ---------------------------------------------------------------------------
 
 /**
- * Create an event. (S02, rules only. Publishing arrives in Build 2.)
+ * Create an event as a DRAFT. (S02)
+ * Drafts are hidden from the public list until the event is published.
  * @returns the new event
  */
 export function createEvent(store, { title, city, venue, date }) {
@@ -99,7 +108,10 @@ export function createEvent(store, { title, city, venue, date }) {
     title: requireText(title, "title"),
     city: requireText(city, "city"),
     venue: requireText(venue, "venue"),
-    date: requireDate(date, "date"),
+    // parseDateInput rejects impossible dates such as 30 February.
+    // We store one consistent format: an ISO string in UTC.
+    date: new Date(parseDateInput(date, "date").ms).toISOString(),
+    status: "draft",
     tierIds: [],
   };
   store.events.set(event.id, event);
@@ -107,13 +119,12 @@ export function createEvent(store, { title, city, venue, date }) {
 }
 
 /**
- * Add a ticket tier to an event. (S03, rules only.)
+ * Add a ticket tier to an event. (S03)
  * Price is in whole kobo and can be 0 for free tickets.
  * Capacity must be at least 1.
  */
 export function addTier(store, eventId, { name, priceKobo, capacity }) {
-  const event = store.events.get(eventId);
-  if (!event) fail(ErrorCodes.NOT_FOUND, `No event with id ${eventId}`);
+  const event = getEvent(store, eventId);
 
   const tier = {
     id: newId(),
@@ -130,12 +141,72 @@ export function addTier(store, eventId, { name, priceKobo, capacity }) {
   return { ...copy(tier), seatsLeft: seatsLeft(tier) };
 }
 
+/**
+ * Publish an event so it appears on the public list. (S04)
+ * An event with no ticket tiers cannot be published (INVALID_STATE),
+ * because there would be nothing to buy.
+ * Publishing an already-published event is harmless: nothing changes.
+ */
+export function publishEvent(store, eventId) {
+  const event = getEvent(store, eventId);
+  if (event.tierIds.length === 0) {
+    fail(
+      ErrorCodes.INVALID_STATE,
+      `"${event.title}" has no ticket tiers, so it cannot be published`,
+    );
+  }
+  event.status = "published";
+  return copy(event);
+}
+
+/**
+ * Take an event off the public list. (S04)
+ * Existing bookings are kept. Unpublishing a draft is harmless.
+ */
+export function unpublishEvent(store, eventId) {
+  const event = getEvent(store, eventId);
+  event.status = "draft";
+  return copy(event);
+}
+
+/**
+ * One flat summary per event, ready to search, filter and sort.
+ * By default only PUBLISHED events are returned, so drafts stay hidden.
+ *
+ *   cheapestPriceKobo  the lowest tier price, or null if there are no tiers
+ *   seatsLeft          seats still available across ALL tiers
+ */
+export function listEventSummaries(store, { publishedOnly = true } = {}) {
+  const summaries = [];
+
+  for (const event of store.events.values()) {
+    if (publishedOnly && event.status !== "published") continue;
+
+    const tiers = event.tierIds.map((id) => store.tiers.get(id));
+    summaries.push({
+      id: event.id,
+      title: event.title,
+      city: event.city,
+      venue: event.venue,
+      date: event.date,
+      status: event.status,
+      tierCount: tiers.length,
+      cheapestPriceKobo:
+        tiers.length === 0 ? null : Math.min(...tiers.map((t) => t.priceKobo)),
+      seatsLeft: tiers.reduce((total, t) => total + seatsLeft(t), 0),
+    });
+  }
+
+  return summaries;
+}
+
 // ---------------------------------------------------------------------------
 // Bookings
 // ---------------------------------------------------------------------------
 
 /**
- * Book 1 to 10 tickets from one tier. (S06, rules only.)
+ * Book 1 to 10 tickets from one tier of a PUBLISHED event. (S06)
+ * The booking starts as "pending". Payment (Build 4) will confirm it.
  * If there are not enough seats, throws SOLD_OUT and changes nothing.
  */
 export function bookTickets(store, { tierId, quantity, attendeeName }) {
@@ -146,6 +217,7 @@ export function bookTickets(store, { tierId, quantity, attendeeName }) {
     max: MAX_TICKETS_PER_BOOKING,
   });
   const tier = getTier(store, tierId);
+  requirePublished(getEvent(store, tier.eventId));
 
   // 2. Check the capacity rule.
   const remaining = seatsLeft(tier);
@@ -172,7 +244,7 @@ export function bookTickets(store, { tierId, quantity, attendeeName }) {
     attendeeName: name,
     quantity: count,
     totalKobo: tier.priceKobo * count, // whole kobo times a whole number = whole kobo
-    status: "confirmed", // payment arrives in Build 4; for now a booking is simply confirmed
+    status: "pending", // becomes "confirmed" once payment exists (Build 4)
     createdAt: new Date().toISOString(),
   };
 
@@ -233,7 +305,8 @@ export function findBookingByReference(store, reference) {
 // ---------------------------------------------------------------------------
 
 /**
- * Join the waitlist for a sold-out tier. First in, first out.
+ * Join the waitlist for a sold-out tier of a published event.
+ * First in, first out.
  * - Only allowed while the tier is sold out.
  * - The same person cannot join the same waitlist twice.
  * Returns their position in line (1 = front).
@@ -241,6 +314,7 @@ export function findBookingByReference(store, reference) {
 export function joinWaitlist(store, { tierId, attendeeName }) {
   const name = requireText(attendeeName, "attendeeName");
   const tier = getTier(store, tierId);
+  requirePublished(getEvent(store, tier.eventId));
 
   if (seatsLeft(tier) > 0) {
     fail(

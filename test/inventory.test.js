@@ -4,6 +4,7 @@ import {
   createStore,
   createEvent,
   addTier,
+  publishEvent,
   bookTickets,
   cancelBooking,
   findBookingByReference,
@@ -26,6 +27,7 @@ function setup(capacity = 3) {
     priceKobo: 500_000,
     capacity,
   });
+  publishEvent(store, event.id); // people can only book published events
   return { store, event, tier };
 }
 
@@ -166,7 +168,7 @@ test("returned objects are copies: editing them cannot corrupt the store", () =>
 
   const stored = findBookingByReference(store, booking.reference);
   assert.equal(stored.quantity, 1);
-  assert.equal(stored.status, "confirmed");
+  assert.equal(stored.status, "pending");
 });
 
 test("waitlist: only allowed when sold out", () => {

@@ -3,6 +3,7 @@ import {
   createStore,
   createEvent,
   addTier,
+  publishEvent,
   bookTickets,
   findBookingByReference,
 } from "../src/domain/inventory.js";
@@ -24,6 +25,7 @@ const tier = addTier(store, event.id, {
   priceKobo: 3_500_000,
   capacity: BOOKINGS, // big enough for every booking below
 });
+publishEvent(store, event.id);
 
 console.log(`Creating ${BOOKINGS.toLocaleString()} bookings...`);
 for (let i = 0; i < BOOKINGS; i++) {
