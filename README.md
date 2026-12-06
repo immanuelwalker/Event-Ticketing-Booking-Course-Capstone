@@ -84,6 +84,7 @@ node --version   # must be 22.13 or newer
 npm run demo        # a tier sells out, a booking is refused, the waitlist, a cancellation
 npm run benchmark   # Map lookup versus Array.find
 npm test            # every automated test (fails if any test fails)
+npm start docs/architecture.md
 ```
 
 Setup instructions for the full web app will be added as the builds progress.
