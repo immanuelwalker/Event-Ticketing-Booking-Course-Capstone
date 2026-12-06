@@ -191,3 +191,48 @@ I sabotaged the code four ways (broke stability, used the built-in sort, shorten
   code caught it, and I had to decide which was right.
 
 ---
+
+
+## Build 3: Architecture, state machine, server skeleton
+
+**What I asked**
+The Build 3 brief: an architecture document with three Mermaid diagrams, the booking state machine as data, a tiny router and a server on `node:http` only, a config and start-up file, and tests for every state move, the router and a real request to `/health`. Rules: no stack trace ever reaches the client, and business rules never live in route handlers.
+
+**What came back**
+New: `docs/architecture.md`, `bookingStateMachine.js`, `src/http/` (router, app, error shape, body reader, static files), `config.js`, `server.js`, `public/index.html`, and five test files. Changed: `errors.js`, `inventory.js`, `package.json`. 200 tests passing (111 new).
+
+**What was wrong or had to change**
+- **The brief was silent on several things**, so decisions were needed: moves to the same state, what counts as `VALIDATION` versus `INVALID_TRANSITION`, which HTTP status each error gets, and what to do with bad JSON, oversized bodies and wrong methods. See "Rules I decided on" in `docs/build-3.md`.
+- **The brief left a gap in the life cycle.** `paid -> cancelled` and `paid -> refunded` are both allowed, but `cancelled -> refunded` is not, so a paid booking cancelled without a refund can never be refunded later. Build 8 may need to change the table.
+- **The state machine had to be wired into existing code**, not left on its own. `cancelBooking` now asks it, while still returning `ALREADY_CANCELLED` for a second cancel so older behaviour and tests keep working.
+- **The prompt names two files for the server, but a safe server needs more.** Error handling, body reading and static files each got their own small file.
+- My own review findings: [add after my review]
+
+**Decisions I approved**
+See "Rules I decided on" in `docs/build-3.md`. The main ones:
+- Route handlers receive plain data and return `{ status, body }`. They never touch `req` or `res`.
+- Every error has the shape `{"error":{"code","message"}}`, and unexpected errors become a generic 500 with the details logged on the server only.
+- `INVALID_TRANSITION`, `SOLD_OUT` and `INVALID_STATE` are HTTP 409.
+- The server listens on `127.0.0.1` by default. Hidden files are never served.
+
+**What I changed**
+[Anything I changed after reviewing, and the follow-up prompts I used]
+
+**How I checked it**
+- [ ] `npm test`: 200 passing
+- [ ] `npm start`, then open `http://127.0.0.1:3000/health` and see `{"status":"ok"}`
+- [ ] I opened the home page at `http://127.0.0.1:3000/`
+- [ ] I tried a path traversal attack by hand and got a 404
+- [ ] I broke the state machine on purpose (for example allowed `cancelled -> paid`) and watched tests fail, then restored it
+- [ ] The three Mermaid diagrams in `docs/architecture.md` show up on GitHub
+
+**What I learned**
+- **A state machine is two things: a list of states and the only moves allowed between them.** Writing it as data means one function answers every "may I?" question, so payment, refunds and check-in can never disagree. A test can check all 25 pairs.
+- **Layers give every piece one job.** Routes translate HTTP, services run use cases, rules decide, repositories save. Nothing calls upwards, so business rules cannot leak into HTTP code, and I can test a rule without starting a server.
+- **Path traversal is a real attack**: `/../secret.txt` tries to climb out of `public/`. Defend in layers (refuse `..` and dotfiles, check the final path, follow symbolic links and check again), so one mistake does not open the door. When I removed one layer the attack still failed. It took removing all three to leak the file.
+- **Never send an internal error to the client.** Log the details on the server and send a generic message, because a stack trace shows an attacker how the code is built.
+- **One error shape for everything** lets the frontend handle every failure the same way.
+- **Pick the status code by what went wrong:** 400 the request is wrong, 404 it does not exist, 409 it clashes with the current state.
+- **Tests that never failed prove nothing.** I broke the code seven ways and each time the right test failed.
+
+---

@@ -2,6 +2,7 @@ import { DomainError, ErrorCodes } from "./errors.js";
 import { newId, newReference } from "./ids.js";
 import { Queue } from "./waitlistQueue.js";
 import { parseDateInput } from "./dates.js";
+import { BookingState, assertTransition } from "./bookingStateMachine.js";
 
 // ---------------------------------------------------------------------------
 // The store
@@ -244,7 +245,7 @@ export function bookTickets(store, { tierId, quantity, attendeeName }) {
     attendeeName: name,
     quantity: count,
     totalKobo: tier.priceKobo * count, // whole kobo times a whole number = whole kobo
-    status: "pending", // becomes "confirmed" once payment exists (Build 4)
+    status: BookingState.PENDING, // becomes "paid" once payment exists (Build 4)
     createdAt: new Date().toISOString(),
   };
 
@@ -268,16 +269,20 @@ export function cancelBooking(store, reference) {
   if (!booking) {
     fail(ErrorCodes.NOT_FOUND, `No booking with reference ${reference}`);
   }
-  if (booking.status === "cancelled") {
+  if (booking.status === BookingState.CANCELLED) {
     fail(
       ErrorCodes.ALREADY_CANCELLED,
       `Booking ${booking.reference} is already cancelled`,
     );
   }
+  // The state machine decides whether this booking may be cancelled at all.
+  // A refunded or checked-in booking is final, so it is refused here
+  // (INVALID_TRANSITION) before anything is changed.
+  assertTransition(booking.status, BookingState.CANCELLED);
 
   const tier = getTier(store, booking.tierId);
 
-  booking.status = "cancelled";
+  booking.status = BookingState.CANCELLED;
   tier.sold -= booking.quantity; // release exactly the seats this booking held
 
   const waitlist = store.waitlists.get(tier.id);
