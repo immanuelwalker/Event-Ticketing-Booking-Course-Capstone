@@ -85,6 +85,8 @@ npm run demo        # a tier sells out, a booking is refused, the waitlist, a ca
 npm run benchmark   # Map lookup versus Array.find
 npm test            # every automated test (fails if any test fails)
 npm start docs/architecture.md
+"api-demo": "node scripts/api-demo.js" docs/api-examples.md
+"race": "node scripts/race-demo.js" docs/api-examples.md
 ```
 
 Setup instructions for the full web app will be added as the builds progress.

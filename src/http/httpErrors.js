@@ -21,10 +21,16 @@ export class HttpError extends Error {
 // Business-rule errors (DomainError) carry a code but know nothing about HTTP.
 // This table is the ONE place that says which HTTP status each code becomes:
 //   400  the request itself is wrong
+//   401  we do not know who is asking
+//   402  payment required (the payment was declined)
+//   403  we know who is asking, but it is not theirs
 //   404  the thing does not exist
 //   409  the request is fine, but clashes with the current state of things
 export const STATUS_BY_DOMAIN_CODE = Object.freeze({
   [ErrorCodes.VALIDATION]: 400,
+  [ErrorCodes.UNAUTHENTICATED]: 401,
+  [ErrorCodes.PAYMENT_DECLINED]: 402,
+  [ErrorCodes.FORBIDDEN]: 403,
   [ErrorCodes.NOT_FOUND]: 404,
   [ErrorCodes.SOLD_OUT]: 409,
   [ErrorCodes.NOT_SOLD_OUT]: 409,

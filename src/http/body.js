@@ -31,7 +31,9 @@ export async function readJsonBody(req, maxBytes) {
     );
   }
 
-  const text = Buffer.concat(chunks).toString("utf8");
+  // Some Windows programs put an invisible "byte order mark" at the start of
+  // UTF-8 text. JSON.parse refuses it, so we remove it first.
+  const text = Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/, "");
   if (text.trim() === "") return undefined;
 
   try {

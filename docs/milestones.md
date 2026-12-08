@@ -46,10 +46,10 @@ Each Build's file lists its deliverables, what I practise, when it is done, and 
 
 Tick each Build when its pull request is merged and its AI log entry is written.
 
-- [ ] Build 1: Domain core in the terminal
-- [ ] Build 2: Event search, sorting, backlog, first tests
-- [ ] Build 3: Architecture, state machine, server skeleton
-- [ ] Build 4: Working REST API (in memory)
+- [x] Build 1: Domain core in the terminal
+- [x] Build 2: Event search, sorting, backlog, first tests
+- [x] Build 3: Architecture, state machine, server skeleton
+- [x] Build 4: Working REST API (in memory)
 - [ ] Build 5: SQLite and the overselling fix
 - [ ] Build 6: Frontend on mock data
 - [ ] Build 7: Login, roles and a connected app

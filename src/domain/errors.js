@@ -11,6 +11,9 @@ export const ErrorCodes = Object.freeze({
   SOLD_OUT: "SOLD_OUT", // not enough seats left
   INVALID_STATE: "INVALID_STATE", // the action is not allowed in the current state (e.g. publishing an event with no tiers)
   INVALID_TRANSITION: "INVALID_TRANSITION", // a booking tried an illegal move (e.g. paying a cancelled booking)
+  UNAUTHENTICATED: "UNAUTHENTICATED", // we do not know who is asking (no or bad x-user-id)
+  FORBIDDEN: "FORBIDDEN", // we know who is asking, but this is not theirs to touch
+  PAYMENT_DECLINED: "PAYMENT_DECLINED", // the payment provider said no
   NOT_SOLD_OUT: "NOT_SOLD_OUT", // tried to join a waitlist while seats remain
   ALREADY_CANCELLED: "ALREADY_CANCELLED", // cancelled the same booking twice
   ALREADY_WAITLISTED: "ALREADY_WAITLISTED", // same person joined the same waitlist twice
