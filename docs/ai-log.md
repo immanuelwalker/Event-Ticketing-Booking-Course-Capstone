@@ -236,3 +236,51 @@ See "Rules I decided on" in `docs/build-3.md`. The main ones:
 - **Tests that never failed prove nothing.** I broke the code seven ways and each time the right test failed.
 
 ---
+
+
+## Build 4: Working REST API (in memory)
+
+**What I asked**
+The Build 4 brief: an in-memory repository, event and booking services that reuse the rules in `src/domain/`, a mock payment gateway, the API routes with the standard error shape, `docs/api-examples.md` with a `curl` example for every call, and API tests over real HTTP. Rules: a declined card leaves the booking pending, only the person who booked can pay, and no locks or transactions yet.
+
+**What came back**
+New: `repositories/memory.js`, `services/eventService.js` and `bookingService.js`, `lib/mockPaymentGateway.js`, `http/routes/`, `compose.js`, `domain/validation.js`, `domain/bookingRules.js`, `docs/api-examples.md`, two demo scripts, and eight test files. Changed: `inventory.js`, `errors.js`, `httpErrors.js`, `body.js`, `server.js`. 320 tests passing.
+
+**What was wrong or had to change**
+- **The brief says to reuse the rules, but they were tangled inside `inventory.js`.** Validation, the capacity check and the summaries were mixed with the in-memory maps, so the services could not reuse them without copying. I pulled them into `validation.js` and `bookingRules.js`, and `inventory.js` now uses them too. The 200 existing tests proved the refactor changed no behaviour.
+- **The brief's route list was incomplete.** S04 says "publish and unpublish", but only publish was listed. I added unpublish, plus `GET /api/events/:id` and `GET /api/bookings/:reference`, which are the only way to see seats left and a booking's state.
+- **The brief says "a booking can only be paid by the person who made it", but not who may publish an event.** Without an ownership rule anyone could publish anyone's event, so I added one (403 `FORBIDDEN`).
+- **A card number could have slipped through.** The brief says the gateway "never sees a card number", but nothing stopped a client sending one in the request. Tokens are now format-checked, unknown fields are refused, and the number is never echoed back.
+- **My first test for control characters was wrong**, not the code. `"Ada\r"` is trimmed to `"Ada"` before the check, so it is accepted, which is right. I changed the test to use a control character inside the text.
+- **My first race demo printed "ok" when 30 people held seats for 5.** It compared the seat counter to the capacity, but the counter itself was corrupted (it said 1 or 2). I changed it to count the bookings people actually hold.
+- My own review findings: [add after my review]
+
+**Decisions I approved**
+See "Rules I decided on" in `docs/build-4.md`. The main ones:
+- Only an event's organizer can change it, and only the person who booked can view, pay or cancel a booking.
+- Unknown fields are refused in every request body.
+- The state machine is asked before the card is charged.
+- Text, price and capacity have limits.
+- 403 for someone else's booking (it could be 404).
+
+**What I changed**
+[Anything I changed after reviewing, and the follow-up prompts I used]
+
+**How I checked it**
+- [ ] `npm test`: 320 passing (319 plus 1 skipped if Windows does not allow symlinks)
+- [ ] I ran the `curl` examples in `docs/api-examples.md` against `npm start`
+- [ ] `npm run api-demo` plays the whole story
+- [ ] `npm run race` shows overselling and a double charge with a slow repository
+- [ ] I broke the pay rules on purpose (removed the state check, then the owner check) and watched tests fail, then restored them
+- [ ] `npm run probe`: 98 passes, 1 finding
+
+**What I learned**
+- **Layers only work if something enforces them.** A test reads every `import` line and fails if a route touches a repository or a rule reaches up to HTTP. I proved the checker can fail by feeding it bad code.
+- **Pass dependencies in; do not import them.** The services receive the repository and the payment gateway as arguments, so Build 5 can swap memory for SQLite without touching a service, and tests can pass a spy gateway.
+- **Ask the state machine before the side effect.** Checking `pending -> paid` before charging means a cancelled or already-paid booking is refused first, so the card is never charged for a payment that cannot happen.
+- **Never accept what you do not want to hold.** The API takes a payment token, refuses a card number, refuses unknown fields, and never echoes the bad value back.
+- **Pick the status by what went wrong:** 400 the request is wrong, 401 who are you, 402 payment declined, 403 not yours, 404 does not exist, 409 clashes with the current state.
+- **A race needs a gap.** Look, then `await`, then write is safe only while nothing happens between the look and the write. With a 5 ms repository, 30 people held seats for a 5-seat tier and the seat counter was wrong too. A double-click charged the card twice. That is what Build 5 fixes.
+- **A demo can lie as well.** My first race demo said "ok" because it checked the wrong number. Check the thing people actually experience.
+
+---

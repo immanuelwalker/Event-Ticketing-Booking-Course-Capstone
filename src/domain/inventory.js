@@ -1,22 +1,41 @@
 import { DomainError, ErrorCodes } from "./errors.js";
-import { newId, newReference } from "./ids.js";
+import { newId, newReference, normaliseReference } from "./ids.js";
 import { Queue } from "./waitlistQueue.js";
-import { parseDateInput } from "./dates.js";
 import { BookingState, assertTransition } from "./bookingStateMachine.js";
+import {
+  LIMITS,
+  requireObject,
+  validateNewEvent,
+  validateNewTier,
+  validateQuantity,
+  validatePersonName,
+} from "./validation.js";
+import {
+  seatsLeft,
+  describeTier,
+  assertEventPublished,
+  assertCanPublish,
+  assertSeatsAvailable,
+  totalFor,
+  summariseEvent,
+} from "./bookingRules.js";
 
-// ---------------------------------------------------------------------------
-// The store
-// ---------------------------------------------------------------------------
-// Everything lives in memory inside one object. There is no database yet
-// (that arrives in Build 5). Each Map is keyed by an id so we can find things
-// instantly instead of scanning a list.
+// THE IN-MEMORY DOMAIN (Builds 1 and 2)
+//
+// Everything lives in one object in memory. The scripts (demo, benchmark,
+// probe) and the early tests use it directly.
+//
+// Since Build 4 the real application does NOT use this file. It uses the
+// services (src/services/) and a repository (src/repositories/). Both share
+// the SAME rules as this file: validation.js, bookingRules.js and the state
+// machine. So a rule is written once, and this file only does the storing.
 //
 //   events    id        -> event
 //   tiers     id        -> tier
 //   bookings  reference -> booking   <- this Map gives O(1) lookup by reference
 //   waitlists tierId    -> { queue, names }
 
-export const MAX_TICKETS_PER_BOOKING = 10;
+export const MAX_TICKETS_PER_BOOKING = LIMITS.MAX_TICKETS_PER_BOOKING;
 
 export function createStore() {
   return {
@@ -27,33 +46,12 @@ export function createStore() {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Validation helpers (private to this file)
-// ---------------------------------------------------------------------------
 // Rule of this module: VALIDATE EVERYTHING FIRST, CHANGE THINGS AFTERWARDS.
 // If anything is wrong we throw before touching the store, so a failed call
 // leaves no half-finished changes behind.
 
 function fail(code, message) {
   throw new DomainError(code, message);
-}
-
-function requireText(value, field) {
-  if (typeof value !== "string" || value.trim() === "") {
-    fail(ErrorCodes.VALIDATION, `${field} must be a non-empty text value`);
-  }
-  return value.trim();
-}
-
-function requireInteger(value, field, { min, max = Number.MAX_SAFE_INTEGER }) {
-  // Number.isInteger rejects 2.5, NaN, Infinity, and strings like "3".
-  if (!Number.isInteger(value) || value < min || value > max) {
-    fail(
-      ErrorCodes.VALIDATION,
-      `${field} must be a whole number from ${min} to ${max}`,
-    );
-  }
-  return value;
 }
 
 function getEvent(store, eventId) {
@@ -68,30 +66,12 @@ function getTier(store, tierId) {
   return tier;
 }
 
-function seatsLeft(tier) {
-  return tier.capacity - tier.sold;
-}
-
 // Callers receive COPIES, never the real objects inside the store. Otherwise
 // outside code could write tier.sold = 0 and quietly break the capacity rule.
 // structuredClone makes a DEEP copy, so arrays inside (like tierIds) are
 // copied too. A shallow { ...object } copy would still share them.
 function copy(object) {
   return structuredClone(object);
-}
-
-function normaliseReference(reference) {
-  return typeof reference === "string" ? reference.trim().toUpperCase() : "";
-}
-
-// People can only book or wait for events that are on the public list.
-function requirePublished(event) {
-  if (event.status !== "published") {
-    fail(
-      ErrorCodes.INVALID_STATE,
-      `"${event.title}" is not published, so it cannot take bookings`,
-    );
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -101,17 +81,11 @@ function requirePublished(event) {
 /**
  * Create an event as a DRAFT. (S02)
  * Drafts are hidden from the public list until the event is published.
- * @returns the new event
  */
-export function createEvent(store, { title, city, venue, date }) {
+export function createEvent(store, input) {
   const event = {
     id: newId(),
-    title: requireText(title, "title"),
-    city: requireText(city, "city"),
-    venue: requireText(venue, "venue"),
-    // parseDateInput rejects impossible dates such as 30 February.
-    // We store one consistent format: an ISO string in UTC.
-    date: new Date(parseDateInput(date, "date").ms).toISOString(),
+    ...validateNewEvent(input),
     status: "draft",
     tierIds: [],
   };
@@ -124,38 +98,30 @@ export function createEvent(store, { title, city, venue, date }) {
  * Price is in whole kobo and can be 0 for free tickets.
  * Capacity must be at least 1.
  */
-export function addTier(store, eventId, { name, priceKobo, capacity }) {
+export function addTier(store, eventId, input) {
   const event = getEvent(store, eventId);
 
   const tier = {
     id: newId(),
     eventId,
-    name: requireText(name, "name"),
-    priceKobo: requireInteger(priceKobo, "priceKobo", { min: 0 }),
-    capacity: requireInteger(capacity, "capacity", { min: 1 }),
+    ...validateNewTier(input),
     sold: 0,
   };
 
   // Only now that every field is valid do we change the store.
   store.tiers.set(tier.id, tier);
   event.tierIds.push(tier.id);
-  return { ...copy(tier), seatsLeft: seatsLeft(tier) };
+  return describeTier(copy(tier));
 }
 
 /**
  * Publish an event so it appears on the public list. (S04)
- * An event with no ticket tiers cannot be published (INVALID_STATE),
- * because there would be nothing to buy.
+ * An event with no ticket tiers cannot be published (INVALID_STATE).
  * Publishing an already-published event is harmless: nothing changes.
  */
 export function publishEvent(store, eventId) {
   const event = getEvent(store, eventId);
-  if (event.tierIds.length === 0) {
-    fail(
-      ErrorCodes.INVALID_STATE,
-      `"${event.title}" has no ticket tiers, so it cannot be published`,
-    );
-  }
+  assertCanPublish(event, event.tierIds);
   event.status = "published";
   return copy(event);
 }
@@ -173,29 +139,14 @@ export function unpublishEvent(store, eventId) {
 /**
  * One flat summary per event, ready to search, filter and sort.
  * By default only PUBLISHED events are returned, so drafts stay hidden.
- *
- *   cheapestPriceKobo  the lowest tier price, or null if there are no tiers
- *   seatsLeft          seats still available across ALL tiers
  */
 export function listEventSummaries(store, { publishedOnly = true } = {}) {
   const summaries = [];
 
   for (const event of store.events.values()) {
     if (publishedOnly && event.status !== "published") continue;
-
     const tiers = event.tierIds.map((id) => store.tiers.get(id));
-    summaries.push({
-      id: event.id,
-      title: event.title,
-      city: event.city,
-      venue: event.venue,
-      date: event.date,
-      status: event.status,
-      tierCount: tiers.length,
-      cheapestPriceKobo:
-        tiers.length === 0 ? null : Math.min(...tiers.map((t) => t.priceKobo)),
-      seatsLeft: tiers.reduce((total, t) => total + seatsLeft(t), 0),
-    });
+    summaries.push(summariseEvent(event, tiers));
   }
 
   return summaries;
@@ -210,26 +161,16 @@ export function listEventSummaries(store, { publishedOnly = true } = {}) {
  * The booking starts as "pending". Payment (Build 4) will confirm it.
  * If there are not enough seats, throws SOLD_OUT and changes nothing.
  */
-export function bookTickets(store, { tierId, quantity, attendeeName }) {
+export function bookTickets(store, input) {
   // 1. Validate everything.
-  const name = requireText(attendeeName, "attendeeName");
-  const count = requireInteger(quantity, "quantity", {
-    min: 1,
-    max: MAX_TICKETS_PER_BOOKING,
-  });
+  const { tierId, quantity, attendeeName } = requireObject(input, "booking");
+  const name = validatePersonName(attendeeName);
+  const count = validateQuantity(quantity);
   const tier = getTier(store, tierId);
-  requirePublished(getEvent(store, tier.eventId));
+  assertEventPublished(getEvent(store, tier.eventId));
 
   // 2. Check the capacity rule.
-  const remaining = seatsLeft(tier);
-  if (count > remaining) {
-    fail(
-      ErrorCodes.SOLD_OUT,
-      remaining === 0
-        ? `"${tier.name}" is sold out`
-        : `Only ${remaining} seat(s) left in "${tier.name}", you asked for ${count}`,
-    );
-  }
+  assertSeatsAvailable(tier, count);
 
   // 3. Prepare the booking. Make a reference that is not already used.
   let reference = newReference();
@@ -244,8 +185,8 @@ export function bookTickets(store, { tierId, quantity, attendeeName }) {
     tierId: tier.id,
     attendeeName: name,
     quantity: count,
-    totalKobo: tier.priceKobo * count, // whole kobo times a whole number = whole kobo
-    status: BookingState.PENDING, // becomes "paid" once payment exists (Build 4)
+    totalKobo: totalFor(tier, count),
+    status: BookingState.PENDING,
     createdAt: new Date().toISOString(),
   };
 
@@ -316,10 +257,11 @@ export function findBookingByReference(store, reference) {
  * - The same person cannot join the same waitlist twice.
  * Returns their position in line (1 = front).
  */
-export function joinWaitlist(store, { tierId, attendeeName }) {
-  const name = requireText(attendeeName, "attendeeName");
+export function joinWaitlist(store, input) {
+  const { tierId, attendeeName } = requireObject(input, "waitlist entry");
+  const name = validatePersonName(attendeeName);
   const tier = getTier(store, tierId);
-  requirePublished(getEvent(store, tier.eventId));
+  assertEventPublished(getEvent(store, tier.eventId));
 
   if (seatsLeft(tier) > 0) {
     fail(

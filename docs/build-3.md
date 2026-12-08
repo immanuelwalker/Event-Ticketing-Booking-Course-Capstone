@@ -8,9 +8,9 @@
 
 ## Done when
 
-- [ ] A diagram of my architecture and my booking states is in `docs/` (`docs/architecture.md`).
-- [ ] Invalid state changes (for example paying a cancelled booking) are refused by tests.
-- [ ] The server starts and `/health` responds.
+- [x] A diagram of my architecture and my booking states is in `docs/` (`docs/architecture.md`).
+- [x] Invalid state changes (for example paying a cancelled booking) are refused by tests.
+- [x] The server starts and `/health` responds.
 
 ## Stories in this build
 

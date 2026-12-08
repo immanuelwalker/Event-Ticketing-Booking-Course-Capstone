@@ -1,5 +1,5 @@
 import { loadConfig } from "./config.js";
-import { createApp } from "./http/app.js";
+import { createFullApp } from "./compose.js";
 
 // START HERE: `npm start` runs this file.
 
@@ -11,7 +11,7 @@ try {
   process.exit(1);
 }
 
-const { server } = createApp({ publicDir: config.publicDir });
+const { server } = createFullApp({ publicDir: config.publicDir });
 
 server.on("error", (error) => {
   if (error.code === "EADDRINUSE") {

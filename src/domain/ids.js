@@ -29,3 +29,10 @@ export function newReference() {
   // Insert a hyphen in the middle so it is easier to read and say.
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
+
+// A reference typed by a person may have spaces or small letters. This turns
+// "  k7m2-9qxp " into "K7M2-9QXP" so lookups find it. Anything that is not text
+// becomes "", which matches nothing.
+export function normaliseReference(reference) {
+  return typeof reference === "string" ? reference.trim().toUpperCase() : "";
+}

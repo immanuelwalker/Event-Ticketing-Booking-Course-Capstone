@@ -8,9 +8,9 @@
 
 ## Done when
 
-- [ ] `npm run demo` prints the whole story: a tier sells out, a booking is refused, people join the waitlist, a booking is cancelled, and the next person in line is named.
-- [ ] `npm run benchmark` shows a `Map` lookup far faster than `Array.find`, and I can explain why in Big O terms.
-- [ ] My first pull request is merged.
+- [x] `npm run demo` prints the whole story: a tier sells out, a booking is refused, people join the waitlist, a booking is cancelled, and the next person in line is named.
+- [x] `npm run benchmark` shows a `Map` lookup far faster than `Array.find`, and I can explain why in Big O terms.
+- [x] My first pull request is merged.
 
 ## Stories in this build
 

@@ -8,9 +8,9 @@
 
 ## Done when
 
-- [ ] Search, filter and sort work and never change the original list.
-- [ ] Every user story I am building has acceptance criteria.
-- [ ] `npm test` runs and passes.
+- [x] Search, filter and sort work and never change the original list.
+- [x] Every user story I am building has acceptance criteria.
+- [x] `npm test` runs and passes.
 
 ## Stories in this build
 

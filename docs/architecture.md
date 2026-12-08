@@ -31,23 +31,31 @@ What each layer may and may not do:
 
 ### Where the code is today
 
-The layers are the **target**. Each Build moves the code closer to it.
-
 | Layer | Folder | Status |
 |---|---|---|
-| Routes | `src/http/` | Built in Build 3: router, app, static files, error shape. Only `/health` so far. |
-| Services | `src/services/` | Not yet. Build 4 adds them, with the first real API routes. |
-| Rules | `src/domain/` | Built: dates, sorting, search, the booking state machine. |
-| Repositories | `src/repositories/` | Not yet. Today `inventory.js` mixes rules with its in-memory maps. Build 5 separates them when SQLite arrives. |
+| Routes | `src/http/` and `src/http/routes/` | Built. The router, app, static files, the error shape, and the event and booking routes. |
+| Services | `src/services/` | Built in Build 4: `eventService.js` and `bookingService.js`. |
+| Rules | `src/domain/` | Built: dates, sorting, search, validation, booking rules and the booking state machine. |
+| Repositories | `src/repositories/` | Built in Build 4: `memory.js`. Build 5 adds a SQLite one. |
 | Data store | memory | Replaced by SQLite in Build 5. |
+| Outside services | `src/lib/` | The mock payment gateway. It is handed to the services, never imported by them. |
+| Plugging it together | `src/compose.js` | The only file that knows which repository and which gateway are in use. |
 
-### How a request flows (once Build 4 is done)
+`src/domain/inventory.js` is the old in-memory version from Builds 1 and 2. The demo scripts and early tests still use it. **The real application does not.** It shares the same rules (`validation.js`, `bookingRules.js`, the state machine) and only does its own storing, so a rule is still written once. It can be retired once nothing else uses it.
 
-1. The client sends `POST /api/bookings`.
-2. **Routes:** the router finds the handler, the app reads and parses the JSON body.
-3. The handler calls the `bookTickets` **service** with plain data.
-4. The service asks the **repository** for the tier, asks the **rules** whether the booking is allowed, then asks the repository to save it.
+**The layer rules are checked by a test.** `test/architecture.test.js` reads the `import` lines of every file in `src/` and fails if a layer reaches where it should not. For example, a route importing a repository, or a rule importing the HTTP layer.
+
+### How a request flows
+
+1. The client sends `POST /api/bookings` with `{"tierId": "...", "quantity": 2}` and an `x-user-id` header.
+2. **Routes:** the router finds the handler, and the app reads and parses the JSON body.
+3. The route calls `bookingService.bookTickets` with plain data. It knows no rules.
+4. The **service** checks the input with the shared validation rules, asks the **repository** for the tier and event, asks the **rules** whether the booking is allowed, then asks the repository to save the booking and the new seat count.
 5. If a rule is broken, a `DomainError` is thrown. The app turns it into `{"error":{"code":"SOLD_OUT","message":"..."}}` with status 409. Nothing else (no stack trace) ever reaches the client.
+
+### Who is asking (until Build 7)
+
+There is no login yet. The caller names themselves in the `x-user-id` header. That identifies them, but it does **not** prove who they are, because anyone can type any id. It is enough to build and test the ownership rules (only the organizer can publish an event, only the person who booked can pay for it). Build 7 replaces it with real login and the rules stay the same.
 
 ## 2. The data model
 
@@ -113,7 +121,7 @@ Notes:
 
 - **Money** is always a whole number of kobo (`priceKobo`, `totalKobo`).
 - **Seats left** is not stored. It is `capacity - sold`.
-- **Today** a booking stores `attendeeName` text. The `userId` link arrives with login in Build 7.
+- **There is no users table yet.** In the API, a booking stores the `userId` taken from the `x-user-id` header, and an event stores its `organizerId` the same way. Real users and passwords arrive with login in Build 7. (The old `inventory.js` demo still uses an `attendeeName` text instead.)
 - **`EVENT_STAFF`** records which staff member may scan tickets for which event (Build 9). It is the only link between staff and events.
 - An event also has its own two-state life cycle, `draft` and `published`, which already exists (Build 2).
 
@@ -145,4 +153,4 @@ The same life cycle as a table. This is exactly what `src/domain/bookingStateMac
 - **Final states:** `cancelled`, `refunded` and `checked_in`. Nothing leaves them.
 - **Seats:** a booking holds its seats while `pending`, `paid` or `checked_in`. They are released when it becomes `cancelled` or `refunded`.
 - **`cancelled` versus `refunded`:** `refunded` means the booking was paid and money went back. `cancelled` means it ended without a refund: unpaid, expired, or paid with nothing refundable. Build 8 decides the exact refund policy.
-- **Which story builds which move:** `pending → paid` is S07 (Build 4). `→ cancelled` from `pending` is S10 (expiry) and S09 (cancel). `paid → refunded` and `paid → cancelled` are S09 (Build 8). `paid → checked_in` is S14 (Build 9).
+- **Which story builds which move:** `pending → paid` is S07 (Build 4, now built). Cancelling a `pending` booking is built (Build 4). `→ cancelled` from `pending` is S10 (expiry) and S09 (cancel). `paid → refunded` and `paid → cancelled` are S09 (Build 8). `paid → checked_in` is S14 (Build 9).
