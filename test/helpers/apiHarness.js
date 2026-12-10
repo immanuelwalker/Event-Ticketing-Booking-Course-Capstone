@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createFullApp } from "../../src/compose.js";
+import { openDatabase } from "../../src/db/connection.js";
+import { createSqliteRepository } from "../../src/repositories/sqlite.js";
 
 // A TEST HARNESS: starts the REAL server (routes, services, repository) on a
 // free port and gives tests a `call()` function to talk to it over HTTP.
@@ -20,7 +22,11 @@ export function assertErrorShape(json, expectedCode) {
 /** Start the app, run the test, always shut down. */
 export async function withApi(options, run) {
   const logger = options.logger ?? spyLogger();
-  const app = createFullApp({ ...options, logger });
+  // By default the tests use the fast memory repository. To run the WHOLE API
+  // suite on SQLite instead, set TEST_REPO=sqlite (see docs/build-5.md).
+  const repo =
+    options.repo ?? (process.env.TEST_REPO === "sqlite" ? createSqliteRepository({ db: openDatabase() }) : undefined);
+  const app = createFullApp({ ...options, repo, logger });
   await new Promise((resolve) => app.server.listen(0, "127.0.0.1", resolve));
   const { port } = app.server.address();
   const baseUrl = `http://127.0.0.1:${port}`;

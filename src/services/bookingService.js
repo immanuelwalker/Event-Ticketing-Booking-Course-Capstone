@@ -21,10 +21,20 @@ import { BookingState, assertTransition } from "../domain/bookingStateMachine.js
 // load and save through the repository. The repository and the payment
 // gateway are handed in; this file imports neither.
 //
-// KNOWN GAP, ON PURPOSE (Build 5 fixes it): several of these functions LOOK
-// at data, then `await`, then WRITE it back. Between the look and the write,
-// another request can sneak in and act on the same data. See
-// `npm run race` for proof. The brief says: no locks or transactions yet.
+// HOW THIS SERVICE STAYS SAFE WHEN MANY REQUESTS ARRIVE AT ONCE (Build 5)
+//
+// In Build 4 this file LOOKED at the seat count, awaited, then WROTE it back.
+// Fifty requests all looked before any wrote, so all fifty were promised the
+// last seat. Now the two steps that must never be split are done by the
+// repository as ONE atomic operation:
+//
+//   reserveSeats(tier, n)        "take n seats, but only if they still fit"
+//   transitionBooking(ref, a, b) "change status a -> b, but only if it is still a"
+//
+// A request that loses either contest is told so (true or false) and stops.
+//
+// STILL OPEN: paying. Two simultaneous Pay requests can both reach the payment
+// gateway before either marks the booking paid (see `npm run race`).
 
 /**
  * @param {{ repo: object, paymentGateway: object, now?: () => Date, makeId?: () => string, makeReference?: () => string }} dependencies
@@ -67,11 +77,21 @@ export function createBookingService({
     if (!tier) throw new DomainError(ErrorCodes.NOT_FOUND, `No ticket tier with id ${tierId}`);
     const event = await repo.getEvent(tier.eventId);
     assertEventPublished(event);
-    assertSeatsAvailable(tier, quantity);
 
     let reference = makeReference();
     while (await repo.getBookingByReference(reference)) {
       reference = makeReference();
+    }
+
+    // THE FIX FOR S08. Ask the repository to take the seats IF THEY STILL FIT,
+    // as one atomic step. No separate "are there enough?" check comes first,
+    // because between a check and a write another request can run.
+    const reserved = await repo.reserveSeats(tier.id, quantity);
+    if (!reserved) {
+      // We lost. Read the tier again only to give the customer an honest message.
+      const fresh = (await repo.getTier(tier.id)) ?? tier;
+      assertSeatsAvailable(fresh, quantity); // throws SOLD_OUT with the exact numbers
+      throw new DomainError(ErrorCodes.SOLD_OUT, `"${tier.name}" just sold out`);
     }
 
     const booking = {
@@ -86,9 +106,14 @@ export function createBookingService({
       createdAt: now().toISOString(),
     };
 
-    tier.sold += quantity;
-    await repo.saveTier(tier);
-    await repo.saveBooking(booking);
+    try {
+      await repo.saveBooking(booking);
+    } catch (error) {
+      // The seats are ours but the booking could not be saved. Give them back,
+      // so a failed save never leaves seats locked forever.
+      await repo.releaseSeats(tier.id, quantity);
+      throw error;
+    }
     return booking;
   }
 
@@ -133,15 +158,8 @@ export function createBookingService({
     return booking;
   }
 
-  /**
-   * Cancel your own UNPAID booking and release its seats.
-   * Paid bookings need a refund, which arrives in Build 8.
-   */
-  async function cancelBooking({ userId, reference }) {
-    const caller = requireUserId(userId);
-    const booking = await loadBooking(reference);
-    assertOwner(booking, caller);
-
+  // Is this booking allowed to be cancelled right now? Throws the right error if not.
+  function assertCancellable(booking) {
     if (booking.status === BookingState.CANCELLED) {
       throw new DomainError(
         ErrorCodes.ALREADY_CANCELLED,
@@ -157,14 +175,42 @@ export function createBookingService({
         "Only unpaid bookings can be cancelled for now. Cancelling a paid booking, with a refund, comes in Build 8",
       );
     }
+  }
 
-    const tier = await repo.getTier(booking.tierId);
-    booking.status = BookingState.CANCELLED;
-    tier.sold -= booking.quantity; // release exactly the seats this booking held
+  /**
+   * Cancel your own UNPAID booking and release its seats.
+   * Paid bookings need a refund, which arrives in Build 8.
+   */
+  async function cancelBooking({ userId, reference }) {
+    const caller = requireUserId(userId);
+    const booking = await loadBooking(reference);
+    assertOwner(booking, caller);
+    assertCancellable(booking);
 
-    await repo.saveTier(tier);
-    await repo.saveBooking(booking);
-    return booking;
+    // Claim the cancellation: pending -> cancelled, but ONLY IF it is still
+    // pending. If two cancels arrive together, exactly one wins this, so the
+    // seats are released exactly once.
+    const won = await repo.transitionBooking(
+      booking.reference,
+      BookingState.PENDING,
+      BookingState.CANCELLED,
+    );
+    if (!won) {
+      // Someone changed the booking after we read it. Look again and report
+      // what really happened (usually: it was already cancelled).
+      const fresh = await loadBooking(reference);
+      assertCancellable(fresh);
+      throw new DomainError(ErrorCodes.INVALID_STATE, "The booking changed while cancelling. Please try again");
+    }
+
+    const released = await repo.releaseSeats(booking.tierId, booking.quantity);
+    if (!released) {
+      // The seat counter and the bookings disagree. That is a bug, never the
+      // customer's fault, so it becomes a logged 500, not a polite message.
+      throw new Error(`Seat counter out of sync for tier ${booking.tierId}`);
+    }
+
+    return { ...booking, status: BookingState.CANCELLED };
   }
 
   /** Look at your own booking. */

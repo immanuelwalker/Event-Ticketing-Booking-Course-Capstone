@@ -27,6 +27,12 @@ export function createMemoryRepository({ latencyMs = 0 } = {}) {
 
   const out = (value) => (value === undefined ? null : structuredClone(value));
 
+  function assertWholePositive(quantity) {
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      throw new TypeError("quantity must be a positive whole number");
+    }
+  }
+
   return {
     // ----- events -----
     async saveEvent(event) {
@@ -59,6 +65,34 @@ export function createMemoryRepository({ latencyMs = 0 } = {}) {
       return structuredClone([...tiers.values()].filter((t) => t.eventId === eventId));
     },
 
+    // ----- atomic steps (the same contract as the SQLite repository) -----
+    //
+    // "Atomic" means: nothing can happen between the check and the change. In
+    // this file that is true only because there is NO `await` between them.
+    // The pause comes FIRST. If it were placed between the check and the
+    // change, another request could sneak in, and this would be the very bug
+    // Build 5 exists to fix.
+
+    /** Take `quantity` seats IF they still fit. True if we got them. */
+    async reserveSeats(tierId, quantity) {
+      assertWholePositive(quantity);
+      await pause();
+      const tier = tiers.get(tierId);
+      if (!tier || tier.sold + quantity > tier.capacity) return false;
+      tier.sold += quantity;
+      return true;
+    },
+
+    /** Give seats back. False if that would make the count negative. */
+    async releaseSeats(tierId, quantity) {
+      assertWholePositive(quantity);
+      await pause();
+      const tier = tiers.get(tierId);
+      if (!tier || tier.sold - quantity < 0) return false;
+      tier.sold -= quantity;
+      return true;
+    },
+
     // ----- bookings -----
     async saveBooking(booking) {
       await pause();
@@ -67,6 +101,18 @@ export function createMemoryRepository({ latencyMs = 0 } = {}) {
     async getBookingByReference(reference) {
       await pause();
       return out(bookings.get(reference));
+    },
+
+    /**
+     * Change a booking's status ONLY IF it still has the status we expect.
+     * True if we made the change. Of two simultaneous tries, exactly one wins.
+     */
+    async transitionBooking(reference, from, to) {
+      await pause();
+      const booking = bookings.get(reference);
+      if (!booking || booking.status !== from) return false;
+      booking.status = to;
+      return true;
     },
   };
 }

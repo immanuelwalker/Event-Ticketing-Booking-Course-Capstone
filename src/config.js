@@ -23,11 +23,16 @@ function parsePort(value) {
   return Number(value);
 }
 
+// The database is one file. ":memory:" would mean a throwaway database that
+// vanishes when the program stops (the tests use that).
+const DEFAULT_DATABASE_PATH = path.join(PROJECT_ROOT, "data", "devsassemble.db");
+
 /** @param {Record<string, string | undefined>} env  usually process.env */
 export function loadConfig(env = process.env) {
   return {
     port: parsePort(env.PORT),
     host: env.HOST?.trim() || DEFAULT_HOST,
     publicDir: path.join(PROJECT_ROOT, "public"),
+    databasePath: env.DATABASE_PATH?.trim() || DEFAULT_DATABASE_PATH,
   };
 }

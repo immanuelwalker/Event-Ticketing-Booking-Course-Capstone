@@ -38,3 +38,16 @@ test("loadConfig does not change the environment it is given", () => {
   const env = Object.freeze({ PORT: "4000" });
   assert.doesNotThrow(() => loadConfig(env));
 });
+
+test("the database path defaults to data/devsassemble.db in the project", () => {
+  const { databasePath } = loadConfig({});
+  assert.ok(path.isAbsolute(databasePath));
+  assert.equal(path.basename(databasePath), "devsassemble.db");
+  assert.equal(path.basename(path.dirname(databasePath)), "data");
+});
+
+test("DATABASE_PATH changes where the data is stored, and :memory: is allowed", () => {
+  assert.equal(loadConfig({ DATABASE_PATH: "/tmp/x.db" }).databasePath, "/tmp/x.db");
+  assert.equal(loadConfig({ DATABASE_PATH: ":memory:" }).databasePath, ":memory:");
+  assert.equal(path.basename(loadConfig({ DATABASE_PATH: "   " }).databasePath), "devsassemble.db", "blank means the default");
+});
