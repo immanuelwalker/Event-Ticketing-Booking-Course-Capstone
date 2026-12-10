@@ -8,6 +8,8 @@
     "node": ">=24.21.0"
   },
   "scripts": {
+    "seed": "node scripts/seed.js",
+    "oversell": "node scripts/oversell-demo.js",
     "api-demo": "node scripts/api-demo.js",
     "race": "node scripts/race-demo.js",
     "start": "node src/server.js",

@@ -1,16 +1,17 @@
-// THE RACE DEMO: evidence for Build 5.
-//
-// The services in Build 4 do this when someone books:
-//
-//     1. LOOK:   read the tier        (are there seats left?)
-//     2. AWAIT:  ...time passes...
-//     3. WRITE:  save the tier        (one more seat sold)
-//
-// If two requests are between step 1 and step 3 at the same moment, BOTH see
-// "1 seat left", BOTH book it, and the event is oversold. The brief says: no
-// locks or transactions yet. This script shows why Build 5 needs them.
+// THE RACE DEMO
 //
 //   npm run race
+//
+// Two classic problems that appear when requests overlap:
+//
+//   1. OVERSELLING    fixed in Build 5 (seats are reserved atomically).
+//                     See `npm run oversell` for the full before and after.
+//   2. DOUBLE CHARGE  STILL OPEN. paying LOOKS at the booking, awaits the
+//                     payment gateway, then WRITES "paid". Two Pay requests
+//                     can both get past the look before either one writes.
+//
+// With a slow repository or gateway (like a real database or payment
+// provider) the gap between look and write is wide enough to hit.
 
 import { createFullApp } from "../src/compose.js";
 import { createMemoryRepository } from "../src/repositories/memory.js";
@@ -101,7 +102,7 @@ async function doubleCharge(gatewayLatencyMs) {
   }
 }
 
-console.log(`\n=== 1. OVERSELLING: ${REQUESTS} people book the last of ${CAPACITY} seats at the same moment ===`);
+console.log(`\n=== 1. OVERSELLING (fixed in Build 5): ${REQUESTS} people book the last of ${CAPACITY} seats at the same moment ===`);
 for (const latency of [0, 5]) {
   const { confirmed, sold } = await overselling(latency);
   const label = latency === 0 ? "instant repository             " : `repository taking ${latency} ms per call`;
@@ -110,11 +111,11 @@ for (const latency of [0, 5]) {
   const verdict =
     confirmed > CAPACITY
       ? `OVERSOLD: ${confirmed} people hold a seat, only ${CAPACITY} exist (counter says ${sold})`
-      : `ok (${confirmed} people hold a seat, counter says ${sold})`;
+      : `ok, ${confirmed} people hold a seat and the counter says ${sold}`;
   console.log(`  ${label}: ${verdict}`);
 }
 
-console.log("\n=== 2. DOUBLE CHARGE: Ada double-clicks Pay on one booking ===");
+console.log("\n=== 2. DOUBLE CHARGE (still open): Ada double-clicks Pay on one booking ===");
 for (const latency of [0, 20]) {
   const { charges } = await doubleCharge(latency);
   const label = latency === 0 ? "instant payment gateway              " : `payment gateway taking ${latency} ms          `;
@@ -124,13 +125,10 @@ for (const latency of [0, 20]) {
 
 console.log(`
 What this shows:
-  - With an instant, in-memory repository the code looks safe, but only
-    because nothing ever happens BETWEEN the look and the write.
-  - The moment a step takes real time (a database, a payment provider) many
-    requests can all pass the check before any of them writes.
-  - It is worse than "one seat too many": the seat counter gets corrupted too
-    (each request read "0 sold" and wrote back "1 sold"), so nothing in the
-    data warns you that anything went wrong.
-  - The brief says no locks or transactions in Build 4. Build 5 (SQLite and
-    the overselling fix) is where this gets fixed properly.
+  - Overselling is fixed: even with a slow repository, only the seats that
+    exist are ever handed out, because the repository reserves them in one
+    atomic step.
+  - The double charge is NOT fixed. Paying still looks, waits for the payment
+    gateway, then writes. The same idea fixes it (claim the booking first,
+    atomically, THEN charge), but that is not part of Build 5.
 `);

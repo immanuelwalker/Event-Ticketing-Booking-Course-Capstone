@@ -16,7 +16,9 @@ const SERVER_FILE = path.join(PROJECT_ROOT, "src", "server.js");
 function startServer(env) {
   const child = spawn(process.execPath, [SERVER_FILE], {
     cwd: PROJECT_ROOT,
-    env: { ...process.env, ...env },
+    // Tests must NEVER touch the real database file, so they get a throwaway
+    // in-memory one unless a test passes its own DATABASE_PATH.
+    env: { ...process.env, DATABASE_PATH: ":memory:", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
 

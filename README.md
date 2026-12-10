@@ -87,6 +87,8 @@ npm test            # every automated test (fails if any test fails)
 npm start docs/architecture.md
 "api-demo": "node scripts/api-demo.js" docs/api-examples.md
 "race": "node scripts/race-demo.js" docs/api-examples.md
+npm run seed
+npm run oversell
 ```
 
 Setup instructions for the full web app will be added as the builds progress.

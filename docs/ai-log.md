@@ -219,12 +219,12 @@ See "Rules I decided on" in `docs/build-3.md`. The main ones:
 [Anything I changed after reviewing, and the follow-up prompts I used]
 
 **How I checked it**
-- [ ] `npm test`: 200 passing
-- [ ] `npm start`, then open `http://127.0.0.1:3000/health` and see `{"status":"ok"}`
-- [ ] I opened the home page at `http://127.0.0.1:3000/`
-- [ ] I tried a path traversal attack by hand and got a 404
-- [ ] I broke the state machine on purpose (for example allowed `cancelled -> paid`) and watched tests fail, then restored it
-- [ ] The three Mermaid diagrams in `docs/architecture.md` show up on GitHub
+- [x] `npm test`: 200 passing
+- [x] `npm start`, then open `http://127.0.0.1:3000/health` and see `{"status":"ok"}`
+- [x] I opened the home page at `http://127.0.0.1:3000/`
+- [x] I tried a path traversal attack by hand and got a 404
+- [x] I broke the state machine on purpose (for example allowed `cancelled -> paid`) and watched tests fail, then restored it
+- [x] The three Mermaid diagrams in `docs/architecture.md` show up on GitHub
 
 **What I learned**
 - **A state machine is two things: a list of states and the only moves allowed between them.** Writing it as data means one function answers every "may I?" question, so payment, refunds and check-in can never disagree. A test can check all 25 pairs.
@@ -267,12 +267,12 @@ See "Rules I decided on" in `docs/build-4.md`. The main ones:
 [Anything I changed after reviewing, and the follow-up prompts I used]
 
 **How I checked it**
-- [ ] `npm test`: 320 passing (319 plus 1 skipped if Windows does not allow symlinks)
-- [ ] I ran the `curl` examples in `docs/api-examples.md` against `npm start`
-- [ ] `npm run api-demo` plays the whole story
-- [ ] `npm run race` shows overselling and a double charge with a slow repository
-- [ ] I broke the pay rules on purpose (removed the state check, then the owner check) and watched tests fail, then restored them
-- [ ] `npm run probe`: 98 passes, 1 finding
+- [x] `npm test`: 320 passing (319 plus 1 skipped if Windows does not allow symlinks)
+- [x] I ran the `curl` examples in `docs/api-examples.md` against `npm start`
+- [x] `npm run api-demo` plays the whole story
+- [x] `npm run race` shows overselling and a double charge with a slow repository
+- [x] I broke the pay rules on purpose (removed the state check, then the owner check) and watched tests fail, then restored them
+- [x] `npm run probe`: 98 passes, 1 finding
 
 **What I learned**
 - **Layers only work if something enforces them.** A test reads every `import` line and fails if a route touches a repository or a rule reaches up to HTTP. I proved the checker can fail by feeding it bad code.
@@ -282,5 +282,56 @@ See "Rules I decided on" in `docs/build-4.md`. The main ones:
 - **Pick the status by what went wrong:** 400 the request is wrong, 401 who are you, 402 payment declined, 403 not yours, 404 does not exist, 409 clashes with the current state.
 - **A race needs a gap.** Look, then `await`, then write is safe only while nothing happens between the look and the write. With a 5 ms repository, 30 people held seats for a 5-seat tier and the seat counter was wrong too. A double-click charged the card twice. That is what Build 5 fixes.
 - **A demo can lie as well.** My first race demo said "ok" because it checked the wrong number. Check the thing people actually experience.
+
+---
+
+
+## Build 5: SQLite and the overselling fix
+
+**What I asked**
+The two Build 5 prompts. First: move to SQLite with a schema full of constraints, a SQLite repository with the same methods as the memory one, a seed script, and a demo that fires 50 booking requests at the last seat, **without fixing anything**. Second: fix it in the database with one atomic statement, and add a test that fails if the fix is removed.
+
+**What came back**
+New: `src/db/` (schema and connection), `repositories/sqlite.js`, `scripts/seed.js` and `oversell-demo.js`, and five test files. Changed: `memory.js`, `bookingService.js`, `config.js`, `server.js`, `race-demo.js`. 426 tests passing.
+
+**What was wrong or had to change**
+- **The problem reproduced exactly.** Before the fix, 50 of 50 people got the one seat and there were 50 booking rows. The seat counter said `1 of 1`, so nothing in the data looked wrong. The `CHECK (sold <= capacity)` never fired, because every request wrote the same harmless number.
+- **Cancelling had the same bug, and the brief did not mention it.** Two simultaneous cancels of one booking released its seats twice, so the counter drifts and overselling comes back. I added `transitionBooking` (change a status only if it is still the expected one) and `releaseSeats`.
+- **The memory repository needed the same atomic steps**, or the services would behave differently depending on which repository was plugged in. A contract test now runs identical checks on both. The delay in the memory version goes *before* the check and change, never between them.
+- **A failed save could lock seats forever.** If the booking could not be saved after the seats were reserved, they were never given back. Now they are.
+- **My first SQL-injection rule check had a hole.** It caught `${...}` in SQL but not `"..." + id`, so my own sabotage test slipped past it and only the behavioural test noticed. I rebuilt it to require that every `prepare()` argument is one plain string, and gave it bad code to prove it can fail.
+- **My first version of that check also missed 5 of the 12 statements** (a trailing comma). Its own sanity check ("did I find them all?") caught it.
+- **A mistake in my own scripting.** A backup copy left a stray `src/src` folder, and the architecture test correctly flagged it. Worth knowing the test works.
+- **The brief's "do not check twice" matters.** The old code's separate "are there enough?" check came before the write, which is exactly the gap. The reserve is now the only guard.
+- My own review findings: [add after my review]
+
+**Decisions I approved**
+See "Rules I decided on" in `docs/build-5.md`. The main ones:
+- Two extra atomic operations beyond the brief (`releaseSeats`, `transitionBooking`), on both repositories.
+- `users` exists but nothing points at it with a foreign key yet (Build 7).
+- The database file is `data/devsassemble.db`, in `.gitignore`, changed with `DATABASE_PATH`.
+- The old unsafe booking code is kept in `test/helpers/naiveBooking.js` as a control.
+
+**What I changed**
+[Anything I changed after reviewing, and the follow-up prompts I used]
+
+**How I checked it**
+- [x] `npm test`: 426 passing (425 plus 1 skipped if Windows blocks symlinks)
+- [x] `TEST_REPO=sqlite npm test` (PowerShell: `$env:TEST_REPO="sqlite"; npm test`): every API test also passes on SQLite
+- [x] `npm run oversell` shows 50 successes before the fix and exactly 1 after
+- [x] I removed the fix on purpose (put the old look-wait-write back in `bookTickets`) and watched the S08 tests fail, then restored it
+- [x] `npm run seed`, then `npm start`, then opened `/api/events`, stopped the server, started it again, and the events were still there
+- [x] `npm run seed` a second time does nothing
+- [x] `npm run race`: overselling `ok`, double charge still `CHARGED 2 TIMES`
+
+**What I learned**
+- **An atomic step is a check and a change that cannot be split.** `UPDATE ... WHERE sold + ? <= capacity` asks the database to do both at once, and `changes` tells us who won (1 or 0).
+- **A constraint is a last line of defence, not a fix.** `CHECK (sold <= capacity)` refuses impossible numbers, but fifty people each writing `sold = 1` is a possible number. The atomic step is what stops it.
+- **The look-wait-write gap hides until something is slow or concurrent.** It was invisible with an instant in-memory repository and obvious with a slow one.
+- **A lock variable, or checking twice, only narrows the gap.** The fix is to remove the gap.
+- **Contracts keep swappable parts honest.** Running the same tests against memory and SQLite means a service cannot tell them apart.
+- **Placeholders (`?`) keep data out of the SQL.** SQL injection text is stored as plain text and does nothing.
+- **SQLite ignores foreign keys unless you turn them on**, and WAL mode and `busy_timeout` are sensible defaults for a web app.
+- **A checker that cannot fail is worthless.** Two of my own checks had holes, and I found them only by breaking the code on purpose.
 
 ---
