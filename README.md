@@ -85,6 +85,7 @@ npm run demo        # a tier sells out, a booking is refused, the waitlist, a ca
 npm run benchmark   # Map lookup versus Array.find
 npm test            # every automated test (fails if any test fails)
 npm start docs/architecture.md
+open http://127.0.0.1:3000/
 "api-demo": "node scripts/api-demo.js" docs/api-examples.md
 "race": "node scripts/race-demo.js" docs/api-examples.md
 npm run seed

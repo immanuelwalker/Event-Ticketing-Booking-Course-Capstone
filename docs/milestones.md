@@ -50,7 +50,7 @@ Tick each Build when its pull request is merged and its AI log entry is written.
 - [x] Build 2: Event search, sorting, backlog, first tests
 - [x] Build 3: Architecture, state machine, server skeleton
 - [x] Build 4: Working REST API (in memory)
-- [ ] Build 5: SQLite and the overselling fix
+- [x] Build 5: SQLite and the overselling fix
 - [ ] Build 6: Frontend on mock data
 - [ ] Build 7: Login, roles and a connected app
 - [ ] Build 8: Refunds, waitlist, expiry, real test suite
