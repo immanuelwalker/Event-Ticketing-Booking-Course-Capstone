@@ -39,6 +39,7 @@ What each layer may and may not do:
 | Repositories | `src/repositories/` | Built: `sqlite.js` (the real one, used by the server) and `memory.js` (fast, used by most tests). They share one contract, and a test runs the same checks on both. |
 | Data store | `data/devsassemble.db` | Built in Build 5: a SQLite file. `src/db/schema.sql` is its rulebook, `src/db/connection.js` opens it. |
 | Outside services | `src/lib/` | The mock payment gateway. It is handed to the services, never imported by them. |
+| Website | `public/` | Built in Build 6: plain HTML, CSS and JavaScript. It gets all its data through ONE file, `public/js/api.js`, which is a mock today and calls the real API from Build 7. |
 | Plugging it together | `src/compose.js` | The only file that knows which repository and which gateway are in use. |
 
 `src/domain/inventory.js` is the old in-memory version from Builds 1 and 2. The demo scripts and early tests still use it. **The real application does not.** It shares the same rules (`validation.js`, `bookingRules.js`, the state machine) and only does its own storing, so a rule is still written once. It can be retired once nothing else uses it.
@@ -52,6 +53,16 @@ What each layer may and may not do:
 3. The route calls `bookingService.bookTickets` with plain data. It knows no rules.
 4. The **service** checks the input with the shared validation rules, asks the **repository** for the tier and event, asks the **rules** whether the event is open for bookings, then asks the repository to **reserve the seats in one atomic step** (`UPDATE ... WHERE sold + ? <= capacity`). Whoever wins the seats saves the booking.
 5. If a rule is broken, a `DomainError` is thrown. The app turns it into `{"error":{"code":"SOLD_OUT","message":"..."}}` with status 409. Nothing else (no stack trace) ever reaches the client.
+
+### The website (Build 6)
+
+```
+index.html / event.html  ->  pages/home.js, event.js  ->  api.js  ->  (mock data today, the real API from Build 7)
+                                  |
+                       ui.js (builds elements safely), format.js, logic.js, countdown.js
+```
+
+The pages never call `fetch`. They ask `api.js`, which returns the same shapes as the real API, so connecting the real server changes one file. Rules enforced by tests: no `innerHTML` anywhere, prices are formatted in one place, no inline scripts or styles in the HTML, and every colour pair meets WCAG AA contrast.
 
 ### Who is asking (until Build 7)
 

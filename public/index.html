@@ -3,16 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DevsAssemble</title>
-  <style>
-    :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; }
-    code { background: rgba(127, 127, 127, 0.2); padding: 0.1rem 0.35rem; border-radius: 4px; }
-  </style>
+  <meta name="color-scheme" content="light dark">
+  <title>Find a tech event · DevsAssemble</title>
+  <meta name="description" content="Tickets for tech meetups, workshops and conferences in Nigeria.">
+  <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <h1>DevsAssemble</h1>
-  <p>The server is running. Tickets for tech meetups and conferences are coming soon.</p>
-  <p>Check the API: <a href="/health"><code>/health</code></a></p>
+  <a class="skip-link" href="#app">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="index.html">DevsAssemble</a>
+    </div>
+  </header>
+
+  <div class="container" id="demo-banner"></div>
+
+  <main class="container" id="app" data-page="home" tabindex="-1">
+    <p>Loading events…</p>
+    <noscript><p class="alert">This site needs JavaScript to show events. Please turn it on and reload.</p></noscript>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container"><p>DevsAssemble is a capstone project. Prices are in naira.</p></div>
+  </footer>
+
+  <script type="module" src="js/pages/home.js"></script>
 </body>
 </html>

@@ -335,3 +335,57 @@ See "Rules I decided on" in `docs/build-5.md`. The main ones:
 - **A checker that cannot fail is worthless.** Two of my own checks had holes, and I found them only by breaking the code on purpose.
 
 ---
+
+
+## Build 6: Frontend on mock data
+
+**What I asked**
+The Build 6 brief: a website in plain HTML, CSS and JavaScript (no framework, no build step) to browse, filter and sort events, view one event, choose tickets, check out with a countdown, and pay with a mock card. All data goes through `api.js`, which returns the same shape as the real API, and text from data is never inserted as HTML.
+
+**What came back**
+New: `public/index.html`, `event.html`, `css/styles.css`, nine JavaScript modules (`api.js`, `mockData.js`, `ui.js`, `format.js`, `logic.js`, `countdown.js`, `demoBanner.js`, `pages/home.js`, `pages/event.js`) and six test files. 583 tests, 543 passing and 40 skipped (the optional browser-style tests, which need jsdom).
+
+**What was wrong or had to change**
+- **I could not look at the pages.** There is no browser where this was built. I ran the real page code against a simulated browser (jsdom) and checked colour contrast with numbers, but I have **not seen the layout**. [Add what I saw in my own browser]
+- **A real inconsistency in my page code, found by the tests.** `home.js` set its typing timer with `win.setTimeout` but cancelled it with the bare `clearTimeout`. In a browser those are the same function, so it works. With a different window object (as in a test) the cancel did nothing and every keystroke sent its own request. Fixed: the page now cancels with the same window that created the timer.
+- **The brief says "whole cents".** This project uses kobo. Same arithmetic, so `250000` shows as `₦2,500`.
+- **The brief lists four API functions, but a person who changes their mind needs to give seats back.** I added `cancelBooking` and a "Release these seats" button.
+- **The real server has no seat hold yet** (Build 8). The countdown is worked out on the page from when the booking was made, and the mock releases expired seats itself. If the server later sends `expiresAt`, the page uses that.
+- **A card number could have been typed in.** The brief says "pay with a mock card", but the real API refuses card numbers. The page offers two test cards (works, declined) and no number box.
+- **My own mistakes while testing, all caught by the tests themselves:**
+  - I set up the real server for the parity test by booking seats *before* publishing the event, and the real API correctly refused.
+  - My test helper leaked a running server when its setup failed, which hung the test run for five minutes. It now always cleans up.
+  - Two sanity thresholds were wrong (I guessed 10 JavaScript files; there are 9).
+  - One expected result was wrong: I said DevCon had the most seats left, but Kano Mobile Dev Summit does (290 against 162).
+  - I wrote one test with a meaningless assertion and one empty stub. Both were replaced with real tests.
+  - A safety test returned early without jsdom, which would have reported a pass without testing anything. It now reports a skip.
+- My own review findings: [add after my review]
+
+**Decisions I approved**
+See "Rules I decided on" in `docs/build-6.md`. The main ones:
+- Prices go through one function. Payment is two test cards, never a card number.
+- One booking at a time. The hold is 10 minutes, worked out from a deadline and the clock.
+- Filters live in the address bar. A slow old search answer can never overwrite a newer one.
+- No `innerHTML` anywhere, no inline scripts or styles in the HTML.
+- Pay and Reserve buttons are disabled while working and a second click is ignored.
+- Extras beyond the brief: `cancelBooking`, the demo banner and reset, saved demo data, and the `?hold=` and `?latency=` shortcuts.
+
+**What I changed**
+[Anything I changed after reviewing, and the follow-up prompts I used]
+
+**How I checked it**
+- [x] `npm test`: 543 passing, 40 skipped (41 if Windows blocks symlinks)
+- [x] `npm install --no-save jsdom`, then `npm test`: the 40 browser-style tests run and pass
+- [x] I worked through the checklist in `docs/build-6.md` in a real browser (browse, sold out, book, declined card, pay, the hold, keyboard only, dark mode, a narrow window)
+- [x] I opened `event.html?id=evt-sql&hold=15` and watched the hold expire
+- [x] I broke things on purpose (disabled button, double-click guard, price conversion) and watched tests fail, then restored them
+
+**What I learned**
+- **Keep the data in one place.** The pages call `api.js` and never `fetch`, so connecting the real server in Build 7 changes one file. A test fails if any page touches the network.
+- **A mock must be held to the real thing.** The parity test runs the mock and the real server through the same scenarios and compares shapes, statuses, error codes and wording. I broke the mock four ways and each was caught.
+- **Never insert data as HTML.** A title like `<img src=x onerror=...>` would run code in every visitor's browser. `el()` builds real nodes and puts text in as text, and a test scans every file.
+- **Cheap guards stop expensive mistakes.** Disabling Pay while it works stops a double click charging twice, and a request number stops a slow old answer overwriting a newer one.
+- **Timers lie, clocks do not.** A countdown that subtracts 1 each second drifts when a tab sleeps. Store the deadline and read the clock.
+- **Accessibility can be partly tested with numbers.** Every colour pair is checked for WCAG contrast in light and dark mode, labels and landmarks are checked in the page tests, and the rest (keyboard use, a screen reader) needs a person.
+- **Say what you could not check.** I tested behaviour, safety and contrast, but not how the pages look. The checklist is how that gap gets closed.
+
